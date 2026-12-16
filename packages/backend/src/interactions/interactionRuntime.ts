@@ -252,6 +252,7 @@ function initializeFigmaInteractions(model) {
       }
     });
     transitionPages(previousPage, nextPage);
+    syncNavigateHelpPages();
   }
 
   function changeTo(destinationId, action) {
@@ -906,6 +907,10 @@ function initializeFigmaInteractions(model) {
   function getHelpPageState(swiper) {
     var total = swiper && swiper.slides ? swiper.slides.length : 0;
     var current = total ? Math.min(Math.max(swiper.activeIndex || 0, 0), total - 1) + 1 : 0;
+    return createHelpPageState(current, total);
+  }
+
+  function createHelpPageState(current, total) {
     return {
       current: current,
       total: total,
@@ -949,6 +954,16 @@ function initializeFigmaInteractions(model) {
     });
   }
 
+  function applyHelpPageState(element, state, changed) {
+    element.setAttribute("data-help-page-current", String(state.current));
+    element.setAttribute("data-help-page-total", String(state.total));
+    markHelpPageNumbers(element);
+    writeHelpPageNumbers(element, state);
+    if (changed) {
+      element.dispatchEvent(new CustomEvent("figma:help-page", { bubbles: true, detail: state }));
+    }
+  }
+
   function syncHelpPage(root, swiper, force) {
     var state = getHelpPageState(swiper);
     var previous = root.__figmaHelpPage;
@@ -956,30 +971,77 @@ function initializeFigmaInteractions(model) {
     root.__figmaHelpPage = state;
 
     Array.prototype.slice.call(root.querySelectorAll(HELP_PAGE_SELECTOR)).forEach(function (element) {
-      element.setAttribute("data-help-page-current", String(state.current));
-      element.setAttribute("data-help-page-total", String(state.total));
-      markHelpPageNumbers(element);
-      writeHelpPageNumbers(element, state);
-      if (changed || force) {
-        element.dispatchEvent(new CustomEvent("figma:help-page", { bubbles: true, detail: state }));
-      }
+      applyHelpPageState(element, state, changed || force);
     });
 
     return state;
   }
 
+  // 用 Navigate 在多個 frame 間翻頁的說明頁：匯出時把頁序（frame id）寫在 data-fig-help-page-sequence，
+  // 頁碼取目前所在 frame 在頁序中的位置。宿主刪掉的頁（template 不在了）不計入總頁數。
+  var NAVIGATE_HELP_PAGE_SELECTOR = HELP_PAGE_SELECTOR + "[data-fig-help-page-sequence]";
+
+  function hasExportedPage(pageId) {
+    return pageById.has(pageId) || Boolean(document.querySelector('template[data-fig-template="' + CSS.escape(pageId) + '"]'));
+  }
+
+  function getNavigateHelpPageState(element) {
+    var page = element.closest("[data-fig-page]");
+    var pageId = page ? page.getAttribute("data-fig-page") : null;
+    if (!pageId) return null;
+    var pages = (element.getAttribute("data-fig-help-page-sequence") || "").split(/\\s+/).filter(function (id) {
+      return id && (id === pageId || hasExportedPage(id));
+    });
+    var index = pages.indexOf(pageId);
+    return index < 0 ? null : createHelpPageState(index + 1, pages.length);
+  }
+
+  function syncNavigateHelpPages(force) {
+    refreshPages();
+    Array.prototype.slice.call(document.querySelectorAll(NAVIGATE_HELP_PAGE_SELECTOR)).forEach(function (element) {
+      if (element.closest("[data-fig-swiper-ready]")) return;
+      var state = getNavigateHelpPageState(element);
+      if (!state) return;
+      var previous = element.__figmaHelpPage;
+      var changed = !previous || previous.current !== state.current || previous.total !== state.total;
+      element.__figmaHelpPage = state;
+      applyHelpPageState(element, state, changed || force);
+    });
+  }
+
+  // 優先取目前顯示中那一頁的 swiper（各分頁各有自己的輪播與頁數）
   function getHelpPageSwiperRoot() {
-    return Array.prototype.slice.call(document.querySelectorAll("[data-fig-swiper-ready]")).find(function (root) {
+    var roots = Array.prototype.slice.call(document.querySelectorAll("[data-fig-swiper-ready]")).filter(function (root) {
       return root.__figmaSwiper && root.querySelector(HELP_PAGE_SELECTOR);
+    });
+    var currentPage = currentPageId ? pageById.get(currentPageId) : null;
+    return roots.find(function (root) {
+      return currentPage && currentPage.contains(root);
+    }) || roots[0] || null;
+  }
+
+  // 目前顯示中那一頁的 Navigate 串頁 _HELP_PAGE（有的話優先於 swiper）
+  function getCurrentNavigateHelpPage() {
+    var currentPage = currentPageId ? pageById.get(currentPageId) : null;
+    if (!currentPage) return null;
+    var elements = Array.prototype.slice.call(currentPage.querySelectorAll(NAVIGATE_HELP_PAGE_SELECTOR));
+    if (currentPage.matches(NAVIGATE_HELP_PAGE_SELECTOR)) elements.unshift(currentPage);
+    return elements.find(function (element) {
+      return !element.closest("[data-fig-swiper-ready]");
     }) || null;
   }
 
   window.figmaHelpPage = {
     get: function () {
+      var navigateHelpPage = getCurrentNavigateHelpPage();
+      if (navigateHelpPage) return getNavigateHelpPageState(navigateHelpPage);
       var root = getHelpPageSwiperRoot();
       return root ? getHelpPageState(root.__figmaSwiper) : null;
     },
     refresh: function () {
+      syncNavigateHelpPages(true);
+      var navigateHelpPage = getCurrentNavigateHelpPage();
+      if (navigateHelpPage) return getNavigateHelpPageState(navigateHelpPage);
       var root = getHelpPageSwiperRoot();
       if (!root) return null;
       root.__figmaSwiper.update();
@@ -1360,6 +1422,7 @@ function initializeFigmaInteractions(model) {
   } else if (diagnostics.bound === 0) {
     console.warn("[Figma interactions] Prototype reactions exist, but no DOM listeners were bound.", diagnostics);
   }
+  syncNavigateHelpPages();
   initFigmaSwiperCarousels();
 }
 

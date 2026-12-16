@@ -10,6 +10,7 @@
 ## 本套件負責
 
 - 互動 runtime：翻頁、prototype reaction、swiper、頁碼（`_HELP_PAGE`，依實際 slide 數計算）
+  - 用 Navigate 在多個 frame 間翻頁的說明頁（例如 P4-1 → P4-2 → P4-3）不是 swiper：匯出時把頁序寫在 `_HELP_PAGE` 的 `data-fig-help-page-sequence`（以空白分隔的 frame id），runtime 依目前所在 frame 算頁碼；宿主刪掉的頁（template 不在了）不計入總頁數。只看 `_HELP_PAGE` 所在元件內的上一頁 / 下一頁（或拖曳），分頁籤的跳頁不算
 - 匯出結構：每一頁是 `<template data-fig-template>`，節點的 `data-layer` 為 Figma 原稿圖層名稱（slide 根節點與內文節點都是）
 - 獨立 html 的啟動：head 的 inline init（含 px2vw）
 
