@@ -8,6 +8,7 @@ import type {
   InteractionReaction,
   InteractionTrigger,
 } from "./interactionTypes";
+import { HELP_PAGE_LAYER } from "./helpPageColors";
 
 const pageNodeTypes = new Set([
   "FRAME",
@@ -410,6 +411,158 @@ export const collectCarouselAttributes = (
       attributes[nodeId] = nextAttributes;
     });
   });
+
+  return attributes;
+};
+
+const getNavigateActions = (
+  reaction: InteractionReaction,
+): InteractionAction[] =>
+  reaction.actions.filter(
+    (action) =>
+      action.type === "NODE" &&
+      action.navigation === "NAVIGATE" &&
+      Boolean(action.destinationId),
+  );
+
+const helpRootTypes = new Set(["INSTANCE", "COMPONENT", "COMPONENT_SET"]);
+
+/**
+ * 用 Navigate 在多個 frame 之間翻頁的說明頁（例如 P4-1 → P4-2 → P4-3，每個 frame 各放一個
+ * 「加押特色」instance），不會變成 swiper，_HELP_PAGE 也就拿不到頁碼。
+ * 這裡依 _HELP_PAGE 所在元件裡的上一頁 / 下一頁（或拖曳）的 Navigate 目的地，
+ * 把這些 frame 串成頁序，回傳 { _HELP_PAGE 節點 id: [frame id, ...] }。
+ * 只收 _HELP_PAGE 所在元件內的控制項，分頁籤（tab）那類跳頁不會被算進來。
+ */
+export const collectNavigateHelpPageSequences = (
+  model: InteractionModel,
+): Record<string, string[]> => {
+  const nodeById = new Map(model.nodes.map((node) => [node.id, node]));
+  const pageIds = new Set(model.pages.map((page) => page.id));
+  const carouselSlides = new Set(
+    collectCarouselMetadata(model).flatMap((carousel) => carousel.slides),
+  );
+
+  const resolvePageId = (destinationId: string) =>
+    pageIds.has(destinationId)
+      ? destinationId
+      : nodeById.get(destinationId)?.pageId ?? null;
+
+  const isDescendantOf = (nodeId: string, ancestorId: string) => {
+    let current = nodeById.get(nodeId);
+    while (current?.parentId) {
+      if (current.parentId === ancestorId) return true;
+      current = nodeById.get(current.parentId);
+    }
+    return false;
+  };
+
+  // _HELP_PAGE 所在的元件（最近的 instance / component），沒有就用所在的 frame
+  const findHelpRoot = (node: InteractionNode) => {
+    let current = node.parentId ? nodeById.get(node.parentId) : undefined;
+    while (current) {
+      if (helpRootTypes.has(current.type)) return current;
+      if (!current.parentId) return current;
+      current = nodeById.get(current.parentId);
+    }
+    return undefined;
+  };
+
+  const helpPagesByPage = new Map<
+    string,
+    { helpPage: InteractionNode; root: InteractionNode }[]
+  >();
+  for (const node of model.nodes) {
+    if ((node.name || "").trim() !== HELP_PAGE_LAYER || !node.pageId) continue;
+    const root = findHelpRoot(node);
+    // 已經是 swiper 輪播的，頁碼由 swiper 計算
+    if (!root || carouselSlides.has(root.id) || carouselSlides.has(node.pageId)) {
+      continue;
+    }
+    const entries = helpPagesByPage.get(node.pageId) || [];
+    entries.push({ helpPage: node, root });
+    helpPagesByPage.set(node.pageId, entries);
+  }
+
+  const nextByPage = new Map<string, string>();
+  const prevByPage = new Map<string, string>();
+
+  for (const reaction of model.reactions) {
+    const actions = getNavigateActions(reaction);
+    if (!actions.length) continue;
+    const source = nodeById.get(reaction.sourceId);
+    const pageId = source?.pageId;
+    if (!source || !pageId) continue;
+
+    const destinationPageId = resolvePageId(String(actions[0].destinationId));
+    if (!destinationPageId || destinationPageId === pageId) continue;
+    if (!helpPagesByPage.has(destinationPageId)) continue;
+
+    for (const { root } of helpPagesByPage.get(pageId) || []) {
+      let forward: boolean | null = null;
+      if (reaction.trigger.type === "ON_DRAG" && source.id === root.id) {
+        forward = true;
+      } else if (isClickTrigger(reaction) && isDescendantOf(source.id, root.id)) {
+        forward = isForwardNode(source, root.width ?? 0);
+      }
+      if (forward === null) continue;
+
+      const links = forward ? nextByPage : prevByPage;
+      if (!links.has(pageId)) links.set(pageId, destinationPageId);
+    }
+  }
+
+  // 只有單向連結時（例如第一頁沒有上一頁鈕）由另一個方向補回來
+  nextByPage.forEach((to, from) => {
+    if (!prevByPage.has(to)) prevByPage.set(to, from);
+  });
+  prevByPage.forEach((to, from) => {
+    if (!nextByPage.has(to)) nextByPage.set(to, from);
+  });
+
+  const sequences: Record<string, string[]> = {};
+
+  helpPagesByPage.forEach((entries, pageId) => {
+    let first = pageId;
+    const visitedBack = new Set([first]);
+    while (prevByPage.has(first) && !visitedBack.has(prevByPage.get(first)!)) {
+      first = prevByPage.get(first)!;
+      visitedBack.add(first);
+    }
+
+    const sequence = [first];
+    let current = first;
+    while (nextByPage.has(current) && !sequence.includes(nextByPage.get(current)!)) {
+      current = nextByPage.get(current)!;
+      sequence.push(current);
+    }
+
+    if (sequence.length < 2 || !sequence.includes(pageId)) return;
+    entries.forEach(({ helpPage }) => {
+      sequences[helpPage.id] = sequence;
+    });
+  });
+
+  return sequences;
+};
+
+/**
+ * 匯出到 html 的互動屬性：swiper 輪播 + Navigate 串頁的 _HELP_PAGE 頁序
+ * （data-fig-help-page-sequence，以空白分隔的 frame id，runtime 依目前所在 frame 算頁碼）。
+ */
+export const collectInteractionAttributes = (
+  model: InteractionModel,
+): InteractionAttributesByNodeId => {
+  const attributes = collectCarouselAttributes(model);
+
+  Object.entries(collectNavigateHelpPageSequences(model)).forEach(
+    ([nodeId, sequence]) => {
+      attributes[nodeId] = {
+        ...attributes[nodeId],
+        "fig-help-page-sequence": sequence.join(" "),
+      };
+    },
+  );
 
   return attributes;
 };

@@ -2,7 +2,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   collectCarouselAttributes,
+  collectInteractionAttributes,
   collectInteractionModel,
+  collectNavigateHelpPageSequences,
   normalizeReaction,
   serializeInteractionModel,
 } from "./interactionModel.ts";
@@ -146,8 +148,8 @@ test("P1 external script output includes px2vw bootstrap and trimmed Swiper runt
   const script = withPx2vwRatioScript(interactionRuntimeScript);
   const scriptWithFileNewline = `${script}\n`;
 
-  assert.equal(script.length, 45730);
-  assert.equal(scriptWithFileNewline.length, 45731);
+  assert.equal(script.length, 48531);
+  assert.equal(scriptWithFileNewline.length, 48532);
   assert.match(script, /function getFigmaInteractionModel/);
   assert.match(script, /function updatePx2VwRatio/);
   assert.match(script, /window\.innerWidth \/ 1440/);
@@ -437,4 +439,149 @@ test("collects carousel export attributes from change-to variants", () => {
   assert.equal(attributes["carousel-b"]["fig-carousel-index"], "1");
   assert.equal(attributes["viewport-a"]["fig-carousel-viewport"], true);
   assert.equal(attributes["next-a"]["fig-carousel-next"], true);
+});
+
+const navigate = (destinationId: string, type = "ON_CLICK") => [
+  {
+    trigger: { type },
+    actions: [{ type: "NODE", destinationId, navigation: "NAVIGATE" }],
+  },
+];
+
+// P4-1 → P4-2 → P4-3：每個 frame 各放一個「加押特色」instance，用 Navigate 翻頁（不是 Change to）
+const navigateHelpFrame = (
+  index: number,
+  links: { next?: string; prev?: string },
+) => {
+  const frameId = `frame-${index}`;
+  const rootId = `extra-${index}`;
+  const children: any[] = [
+    {
+      id: `help-page-${index}`,
+      name: "_HELP_PAGE",
+      type: "FRAME",
+      parent: { id: rootId },
+      width: 90,
+      height: 25,
+      x: 370,
+      y: 380,
+      children: [],
+    },
+  ];
+
+  if (links.next) {
+    children.push({
+      id: `next-${index}`,
+      name: "_HELP_NAV_NEXT",
+      type: "INSTANCE",
+      parent: { id: rootId },
+      width: 58,
+      height: 84,
+      x: 770,
+      y: 150,
+      prototypeReactions: navigate(links.next),
+      children: [],
+    });
+  }
+
+  if (links.prev) {
+    children.push({
+      id: `prev-${index}`,
+      name: "_HELP_NAV_PREV",
+      type: "INSTANCE",
+      parent: { id: rootId },
+      width: 58,
+      height: 84,
+      x: 3,
+      y: 150,
+      prototypeReactions: navigate(links.prev),
+      children: [],
+    });
+  }
+
+  return {
+    id: frameId,
+    name: `P4-${index}`,
+    type: "FRAME",
+    width: 960,
+    height: 540,
+    children: [
+      {
+        id: `tab-${index}`,
+        name: "04_加押特色",
+        type: "INSTANCE",
+        parent: { id: frameId },
+        width: 180,
+        height: 60,
+        x: 408,
+        y: 37,
+        // 分頁籤：每一頁都跳回第一頁，不能被當成翻頁
+        prototypeReactions: navigate("frame-1"),
+        children: [],
+      },
+      {
+        id: rootId,
+        name: "加押特色",
+        type: "INSTANCE",
+        parent: { id: frameId },
+        width: 830,
+        height: 380,
+        x: 65,
+        y: 87,
+        prototypeReactions: links.next ? navigate(links.next, "ON_DRAG") : [],
+        children,
+      },
+    ],
+  };
+};
+
+test("collects help page order from frames chained by navigate", () => {
+  const model = collectInteractionModel([
+    navigateHelpFrame(1, { next: "frame-2" }),
+    navigateHelpFrame(2, { next: "frame-3", prev: "frame-1" }),
+    navigateHelpFrame(3, { prev: "frame-2" }),
+  ] as any);
+
+  const sequence = ["frame-1", "frame-2", "frame-3"];
+  assert.deepEqual(collectNavigateHelpPageSequences(model), {
+    "help-page-1": sequence,
+    "help-page-2": sequence,
+    "help-page-3": sequence,
+  });
+
+  const attributes = collectInteractionAttributes(model);
+  assert.equal(
+    attributes["help-page-2"]["fig-help-page-sequence"],
+    "frame-1 frame-2 frame-3",
+  );
+  assert.equal(attributes["extra-1"]?.["fig-carousel"], undefined);
+});
+
+test("navigate help page order works with next buttons only", () => {
+  const model = collectInteractionModel([
+    navigateHelpFrame(2, { next: "frame-3" }),
+    navigateHelpFrame(1, { next: "frame-2" }),
+    navigateHelpFrame(3, {}),
+  ] as any);
+
+  assert.deepEqual(collectNavigateHelpPageSequences(model)["help-page-3"], [
+    "frame-1",
+    "frame-2",
+    "frame-3",
+  ]);
+});
+
+test("help pages without page navigation get no order", () => {
+  const model = collectInteractionModel([
+    navigateHelpFrame(1, {}),
+    navigateHelpFrame(2, {}),
+  ] as any);
+
+  assert.deepEqual(collectNavigateHelpPageSequences(model), {});
+});
+
+test("runtime fills navigate help pages from the current frame", () => {
+  assert.match(interactionRuntimeScript, /data-fig-help-page-sequence/);
+  assert.match(interactionRuntimeScript, /transitionPages\(previousPage, nextPage\);\n\s+syncNavigateHelpPages\(\);/);
+  assert.match(interactionRuntimeScript, /split\(\/\\s\+\/\)/);
 });

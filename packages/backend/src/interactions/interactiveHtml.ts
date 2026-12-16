@@ -1,7 +1,7 @@
 import type { PluginSettings } from "types";
 import { htmlMain, HtmlOutput } from "../html/htmlMain";
 import {
-  collectCarouselAttributes,
+  collectInteractionAttributes,
   collectInteractionModel,
 } from "./interactionModel";
 import {
@@ -27,7 +27,7 @@ export const interactiveHtmlMain = async (
     framework: "HTML",
     htmlGenerationMode: "html",
     interactiveHtmlExport: true,
-    interactionAttributesByNodeId: collectCarouselAttributes(model),
+    interactionAttributesByNodeId: collectInteractionAttributes(model),
   };
   const output = await htmlMain(sceneNode, interactiveSettings, isPreview);
   const templateHtml = await renderInteractionTemplates(
