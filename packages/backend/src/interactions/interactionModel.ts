@@ -429,10 +429,10 @@ const helpRootTypes = new Set(["INSTANCE", "COMPONENT", "COMPONENT_SET"]);
 
 /**
  * 用 Navigate 在多個 frame 之間翻頁的說明頁（例如 P4-1 → P4-2 → P4-3，每個 frame 各放一個
- * 「加押特色」instance），不會變成 swiper，_HELP_PAGE 也就拿不到頁碼。
- * 這裡依 _HELP_PAGE 所在元件裡的上一頁 / 下一頁（或拖曳）的 Navigate 目的地，
- * 把這些 frame 串成頁序，回傳 { _HELP_PAGE 節點 id: [frame id, ...] }。
- * 只收 _HELP_PAGE 所在元件內的控制項，分頁籤（tab）那類跳頁不會被算進來。
+ * 「加押特色」instance），不會變成 swiper，_HELP_PAGINATION 也就拿不到頁碼。
+ * 這裡依 _HELP_PAGINATION 所在元件裡的上一頁 / 下一頁（或拖曳）的 Navigate 目的地，
+ * 把這些 frame 串成頁序，回傳 { _HELP_PAGINATION 節點 id: [frame id, ...] }。
+ * 只收 _HELP_PAGINATION 所在元件內的控制項，分頁籤（tab）那類跳頁不會被算進來。
  */
 export const collectNavigateHelpPageSequences = (
   model: InteractionModel,
@@ -457,7 +457,7 @@ export const collectNavigateHelpPageSequences = (
     return false;
   };
 
-  // _HELP_PAGE 所在的元件（最近的 instance / component），沒有就用所在的 frame
+  // _HELP_PAGINATION 所在的元件（最近的 instance / component），沒有就用所在的 frame
   const findHelpRoot = (node: InteractionNode) => {
     let current = node.parentId ? nodeById.get(node.parentId) : undefined;
     while (current) {
@@ -547,7 +547,7 @@ export const collectNavigateHelpPageSequences = (
 };
 
 /**
- * 匯出到 html 的互動屬性：swiper 輪播 + Navigate 串頁的 _HELP_PAGE 頁序
+ * 匯出到 html 的互動屬性：swiper 輪播 + Navigate 串頁的 _HELP_PAGINATION 頁序
  * （data-fig-help-page-sequence，以空白分隔的 frame id，runtime 依目前所在 frame 算頁碼）。
  */
 export const collectInteractionAttributes = (

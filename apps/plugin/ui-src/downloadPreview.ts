@@ -13,6 +13,11 @@ import { previewFontFaceCss } from "./previewFonts";
 const SWIPER_CDN_PATTERN =
   /https:\/\/cdn\.jsdelivr\.net\/npm\/swiper@[^/"']+\/swiper-bundle\.min\.(js|css)/g;
 
+// The font CDN is out of the plugin's reach as well; the preview uses the bundled fonts
+// (previewFonts.ts), so the page's font CDN tags are dropped instead of failing to load.
+const FONT_CDN_TAG_PATTERN =
+  /[ \t]*<link\b[^>]*\bhref="https:\/\/img\.3yjt\.com(?:\/[^"]*)?"[^>]*>\n?/g;
+
 const MIME_TYPES: Record<string, string> = {
   png: "image/png",
   jpg: "image/jpeg",
@@ -123,10 +128,12 @@ export const buildDownloadPreviewDocument = (files: HtmlZipFile[]) => {
     throw new Error("The export has no html page.");
   }
 
-  const html = htmlFile.content.replace(
-    SWIPER_CDN_PATTERN,
-    (_url, extension: string) => swiperDataUrls[extension],
-  );
+  const html = htmlFile.content
+    .replace(FONT_CDN_TAG_PATTERN, "")
+    .replace(
+      SWIPER_CDN_PATTERN,
+      (_url, extension: string) => swiperDataUrls[extension],
+    );
   const page = embedReferences(html, getDirectory(htmlFile.path));
   // The plugin window cannot use the computer's own fonts; give the page bundled copies.
   const fontCss = previewFontFaceCss(page);

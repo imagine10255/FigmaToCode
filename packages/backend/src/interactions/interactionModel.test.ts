@@ -148,8 +148,8 @@ test("P1 external script output includes px2vw bootstrap and trimmed Swiper runt
   const script = withPx2vwRatioScript(interactionRuntimeScript);
   const scriptWithFileNewline = `${script}\n`;
 
-  assert.equal(script.length, 48531);
-  assert.equal(scriptWithFileNewline.length, 48532);
+  assert.equal(script.length, 56523);
+  assert.equal(scriptWithFileNewline.length, 56524);
   assert.match(script, /function getFigmaInteractionModel/);
   assert.match(script, /function updatePx2VwRatio/);
   assert.match(script, /window\.innerWidth \/ 1440/);
@@ -329,7 +329,6 @@ test("change-to runtime animates smart-animate variants", () => {
   assert.doesNotMatch(scripts, /finishDragChangeState/);
   assert.doesNotMatch(scripts, /document\.addEventListener\("pointermove"/);
   assert.match(scripts, /translate3d/);
-  assert.match(scripts, /cubic-bezier\(0\.2, 0, 0, 1\)/);
   assert.doesNotMatch(scripts, /bindDragReaction/);
   assert.doesNotMatch(
     scripts,
@@ -458,7 +457,7 @@ const navigateHelpFrame = (
   const children: any[] = [
     {
       id: `help-page-${index}`,
-      name: "_HELP_PAGE",
+      name: "_HELP_PAGINATION",
       type: "FRAME",
       parent: { id: rootId },
       width: 90,
@@ -582,6 +581,203 @@ test("help pages without page navigation get no order", () => {
 
 test("runtime fills navigate help pages from the current frame", () => {
   assert.match(interactionRuntimeScript, /data-fig-help-page-sequence/);
-  assert.match(interactionRuntimeScript, /transitionPages\(previousPage, nextPage\);\n\s+syncNavigateHelpPages\(\);/);
+  assert.match(interactionRuntimeScript, /transitionPages\(previousPage, nextPage, backward\);\n    \}\n\s+syncNavigateHelpPages\(\);/);
   assert.match(interactionRuntimeScript, /split\(\/\\s\+\/\)/);
+});
+
+test("page switching always animates, whatever the Figma prototype transition says", () => {
+  // 時間與曲線固定，Navigate / CHANGE_TO / swiper 共用
+  assert.match(interactionRuntimeScript, /var PAGE_TRANSITION_DURATION = 420;/);
+  assert.match(interactionRuntimeScript, /var PAGE_TRANSITION_EASING = "ease";/);
+  assert.match(interactionRuntimeScript, /speed: PAGE_TRANSITION_DURATION/);
+
+  // runtime 不再讀 Figma 的轉場設定（Instant、時間、曲線）
+  assert.doesNotMatch(interactionRuntimeScript, /action\.transition/);
+  assert.doesNotMatch(interactionRuntimeScript, /"INSTANT"/);
+  assert.doesNotMatch(interactionRuntimeScript, /normalizeDuration/);
+  assert.doesNotMatch(interactionRuntimeScript, /easingToCSS/);
+
+  // Navigate：新舊兩頁在裁切框裡左右推移，不用淡入淡出
+  assert.match(interactionRuntimeScript, /data-fig-page-transition/);
+  assert.match(
+    interactionRuntimeScript,
+    /var transitionValue = "transform " \+ PAGE_TRANSITION_DURATION \+ "ms " \+ PAGE_TRANSITION_EASING;/,
+  );
+  assert.match(
+    interactionRuntimeScript,
+    /toLayer\.style\.transform = "translate3d\(" \+ \(backward \? "-100%" : "100%"\) \+ ", 0, 0\)";/,
+  );
+  assert.doesNotMatch(interactionRuntimeScript, /"opacity "/);
+  assert.match(
+    interactionRuntimeScript,
+    /window\.setTimeout\(finishPageTransition, PAGE_TRANSITION_DURATION\)/,
+  );
+
+  // CHANGE_TO：沒有「不設轉場就直接換」的分支
+  assert.match(
+    interactionRuntimeScript,
+    /function animateChangeTo\(target, destination, destinationId, sourceId\) \{\n    var duration = PAGE_TRANSITION_DURATION;/,
+  );
+});
+
+test("page slide direction follows the help page order, then the frame position on the canvas", () => {
+  assert.match(
+    interactionRuntimeScript,
+    /function isBackwardPage\(fromId, toId, source\)/,
+  );
+  assert.match(
+    interactionRuntimeScript,
+    /if \(fromIndex >= 0 && toIndex >= 0\) return toIndex < fromIndex;/,
+  );
+  assert.match(interactionRuntimeScript, /return to\.x < from\.x;/);
+  assert.match(
+    interactionRuntimeScript,
+    /var backward = isBackwardPage\(currentPageId, resolvedPageId, source\);\n    currentPageId = resolvedPageId;/,
+  );
+});
+
+test("a page transition left over from a previous mount is finished before the next one", () => {
+  assert.match(interactionRuntimeScript, /document\.__figmaPageTransition = null;/);
+  // 宿主已經換掉整份 html 時（記號不在了），舊的內容不放回去
+  assert.match(interactionRuntimeScript, /if \(state\.marker\.isConnected\) \{/);
+  assert.match(
+    interactionRuntimeScript,
+    /finishPageTransition\(\);\n  refreshPages\(\);\n  getPages\(\)\.forEach/,
+  );
+});
+
+test("only the layer marked _HELP_CONTENT slides; tabs and frame swap without animation", () => {
+  assert.match(
+    interactionRuntimeScript,
+    /var HELP_CONTENT_SELECTOR = '\[data-layer="_HELP_CONTENT"\]';/,
+  );
+  // 兩頁都有標才只滑內容區，否則整頁滑
+  assert.match(
+    interactionRuntimeScript,
+    /var contentOnly = Boolean\(fromContent && toPage\.querySelector\(HELP_CONTENT_SELECTOR\)\);/,
+  );
+  assert.match(
+    interactionRuntimeScript,
+    /if \(contentOnly\) setPageVisible\(fromPage, false\);\n    setPageVisible\(toPage, true\);/,
+  );
+  // 內容區已經是 swiper 時滑的是 swiper；新頁的輪播在開始滑之前先初始化
+  assert.match(interactionRuntimeScript, /content\.closest\("\.figma-swiper"\) \|\| content/);
+  assert.match(
+    interactionRuntimeScript,
+    /initFigmaSwiperRoots\(carouselRoots, window\.Swiper\);\n    \}\n\n    var toElement = contentOnly \? findHelpContent\(toPage\) : toPage;/,
+  );
+});
+
+test("clicking a tab inside _HELP_TABS switches the page instantly, without sliding", () => {
+  assert.match(
+    interactionRuntimeScript,
+    /var HELP_TABS_SELECTOR = '\[data-layer="_HELP_TABS"\]';/,
+  );
+  assert.match(
+    interactionRuntimeScript,
+    /if \(source && typeof source\.closest === "function" && source\.closest\(HELP_TABS_SELECTOR\)\) \{\n      finishPageTransition\(\);\n      setPageVisible\(previousPage, false\);\n      setPageVisible\(nextPage, true\);\n    \} else \{\n      transitionPages\(previousPage, nextPage, backward\);/,
+  );
+  // 點擊來源要一路傳進 showPage，才分得出是不是頁籤
+  assert.match(interactionRuntimeScript, /showPage\(action\.destinationId, current\);/);
+  // 頁籤不滑動，就不需要依頁籤位置算方向
+  assert.doesNotMatch(interactionRuntimeScript, /clickedTab/);
+});
+
+test("_HELP_PAGINATION is the page number layer; _HELP_CONTENT is the carousel viewport", () => {
+  const slide = (id: string, type: string, next?: string) => ({
+    id,
+    name: id,
+    type,
+    width: 830,
+    height: 380,
+    children: [
+      {
+        id: `${id}-content`,
+        name: "_HELP_CONTENT",
+        type: "FRAME",
+        parent: { id },
+        width: 830,
+        height: 380,
+        x: 0,
+        y: 0,
+        children: [],
+      },
+      {
+        id: `${id}-pager`,
+        name: "_HELP_PAGINATION",
+        type: "FRAME",
+        parent: { id },
+        width: 120,
+        height: 40,
+        x: 355,
+        y: 340,
+        children: [],
+      },
+      {
+        id: `${id}-next`,
+        name: "_HELP_NAV_NEXT",
+        type: "INSTANCE",
+        parent: { id },
+        width: 65,
+        height: 135,
+        x: 825,
+        y: 87,
+        prototypeReactions: next
+          ? [
+              {
+                trigger: { type: "ON_CLICK" },
+                actions: [
+                  { type: "NODE", destinationId: next, navigation: "CHANGE_TO" },
+                ],
+              },
+            ]
+          : [],
+        children: [],
+      },
+    ],
+  });
+  const model = collectInteractionModel([
+    slide("carousel-a", "INSTANCE", "carousel-b"),
+    slide("carousel-b", "COMPONENT"),
+  ] as any);
+
+  const attributes = collectCarouselAttributes(model);
+
+  assert.equal(attributes["carousel-a-content"]["fig-carousel-viewport"], true);
+  assert.equal(attributes["carousel-a-content"]["fig-carousel-pagination"], undefined);
+  assert.equal(attributes["carousel-a-pager"]["fig-carousel-pagination"], true);
+  assert.equal(attributes["carousel-a-next"]["fig-carousel-next"], true);
+
+  // 頁碼只認 _HELP_PAGINATION，舊名稱 _HELP_PAGE 不再使用
+  assert.match(
+    interactionRuntimeScript,
+    /var HELP_PAGE_SELECTOR = '\[data-layer="_HELP_PAGINATION"\]';/,
+  );
+  assert.doesNotMatch(interactionRuntimeScript, /_HELP_PAGE(?![A-Z_])/);
+});
+
+test("_HELP_NAV_PREV / _HELP_NAV_NEXT set the slide direction and fade to 30% with nowhere to go", () => {
+  assert.match(
+    interactionRuntimeScript,
+    /var HELP_NAV_SELECTOR = '\[data-layer="_HELP_NAV_PREV"\], \[data-layer="_HELP_NAV_NEXT"\]';/,
+  );
+  assert.match(
+    interactionRuntimeScript,
+    /if \(navControl\) return navControl\.getAttribute\("data-layer"\) === HELP_NAV_PREV_LAYER;/,
+  );
+  // 沒接互動、連回自己這一頁、或目的頁被宿主刪掉，都算沒有上一頁 / 下一頁
+  assert.match(
+    interactionRuntimeScript,
+    /return destinationPageId !== pageId && hasExportedPage\(destinationPageId\);/,
+  );
+  assert.match(
+    interactionRuntimeScript,
+    /if \(hasDestination\) return;\n      control\.style\.opacity = "0\.3";\n      control\.style\.pointerEvents = "none";/,
+  );
+  // swiper 輪播裡的箭頭由 swiper 管，換頁 / 初始化 / CHANGE_TO 換完內容後都要重算
+  assert.match(
+    interactionRuntimeScript,
+    /if \(control\.closest\("\[data-fig-swiper-ready\]"\)\) return;/,
+  );
+  assert.match(interactionRuntimeScript, /bindAllReactions\(\);\n    syncHelpNavControls\(\);/);
 });

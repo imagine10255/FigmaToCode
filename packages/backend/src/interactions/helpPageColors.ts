@@ -4,11 +4,11 @@ import {
 } from "../html/builderImpl/htmlColor";
 import { retrieveTopFill } from "../common/retrieveFill";
 
-export const HELP_PAGE_LAYER = "_HELP_PAGE";
+export const HELP_PAGE_LAYER = "_HELP_PAGINATION";
 
 /**
  * 分頁字效使用的顏色變數。名稱與宿主端的分頁 CSS 約定一致，
- * 掛在 _HELP_PAGE 上，宿主替換進去的內容可直接繼承。
+ * 掛在 _HELP_PAGINATION 上，宿主替換進去的內容可直接繼承。
  */
 export type HelpPageColorVars = Partial<
   Record<
@@ -50,12 +50,12 @@ const solidColor = (paint: any) =>
   });
 
 /**
- * 從 _HELP_PAGE 底下第一個文字圖層讀出顏色；_HELP_PAGE 挖空時改讀框本身：
+ * 從 _HELP_PAGINATION 底下第一個文字圖層讀出顏色；_HELP_PAGINATION 挖空時改讀框本身：
  * - 填色：漸層 → 第一個與最後一個色標；兩個實色 → 上面的是字面上半、下面的是下緣；一個實色 → 上下同色
  * - 外框：最上層可見的實色 stroke
  * - 側面：第一個可見的 drop shadow
  * - 字型：文字圖層的字型
- * - 字級：文字圖層的 fontSize；沒有文字（頁碼是圖片）時取 _HELP_PAGE 的高度
+ * - 字級：文字圖層的 fontSize；沒有文字（頁碼是圖片）時取 _HELP_PAGINATION 的高度
  */
 // 只輸出 px：插件匯出時會把 CSS 裡所有 px 統一包成 calc(px * var(--px2vw-ratio, 1))，
 // 這裡先包會變成乘兩次比例。
@@ -64,7 +64,7 @@ const toScaledPx = (value: unknown) =>
     ? `${Math.round(value * 100) / 100}px`
     : undefined;
 
-// _HELP_PAGE 挖空（沒有可見子圖層）時，樣式直接設在框本身
+// _HELP_PAGINATION 挖空（沒有可見子圖層）時，樣式直接設在框本身
 export const isHollowHelpPage = (helpPage: any) =>
   !(helpPage?.children ?? []).some(isVisible);
 
@@ -87,7 +87,7 @@ export const collectHelpPageColorVars = (helpPage: any): HelpPageColorVars => {
   const text = findFirstText(helpPage);
   const source = text ?? (isHollowHelpPage(helpPage) ? helpPage : null);
   if (!source) {
-    // 頁碼是圖片（例如 page_nu_000 數字元件）：runtime 會改用系統字，字級取 _HELP_PAGE 的高度
+    // 頁碼是圖片（例如 page_nu_000 數字元件）：runtime 會改用系統字，字級取 _HELP_PAGINATION 的高度
     const fontSize = toScaledPx(helpPage?.height);
     return fontSize ? { "--pager-font-size": fontSize } : {};
   }
@@ -170,7 +170,7 @@ const findHelpPages = (nodes: ReadonlyArray<any>): any[] => {
 };
 
 /**
- * 每個 _HELP_PAGE 產生一條以 data-fig-id 為選擇器的規則。
+ * 每個 _HELP_PAGINATION 產生一條以 data-fig-id 為選擇器的規則。
  */
 export const renderHelpPageColorCSS = (nodes: ReadonlyArray<any>): string =>
   findHelpPages(nodes)
@@ -245,8 +245,8 @@ const findTarget = (name: unknown) =>
   HELP_PAGE_VARIABLE_TARGETS[String(name).trim().toLowerCase()];
 
 /**
- * 所有 _HELP_PAGE 共用的一條規則。寫成 var(--help-xxx, 值)，宿主一樣可以在外層換掉。
- * 放在各 _HELP_PAGE 自己的規則（圖層上有綁變數或設樣式）前面，那邊的設定優先。
+ * 所有 _HELP_PAGINATION 共用的一條規則。寫成 var(--help-xxx, 值)，宿主一樣可以在外層換掉。
+ * 放在各 _HELP_PAGINATION 自己的規則（圖層上有綁變數或設樣式）前面，那邊的設定優先。
  */
 export const renderHelpPageVariableCSS = (
   variables: ReadonlyArray<HelpPageVariable>,

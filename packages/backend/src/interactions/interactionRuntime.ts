@@ -53,7 +53,7 @@ export const interactionRuntimeCSS = `
   transition-property: transform;
 }
 
-/* _HELP_PAGE 頁碼是圖片時，runtime 改放的系統字。顏色與字級由 --pager-* 帶入 */
+/* _HELP_PAGINATION 頁碼是圖片時，runtime 改放的系統字。顏色與字級由 --pager-* 帶入 */
 .fig-help-pager {
   --_face-top: var(--pager-face-top, #fff);
   --_face-bottom: var(--pager-face-bottom, #e4d8ff);
@@ -179,24 +179,10 @@ function initializeFigmaInteractions(model) {
     });
   }
 
-  function normalizeDuration(duration) {
-    if (typeof duration !== "number" || !isFinite(duration)) return 0;
-    return duration > 0 && duration <= 10 ? duration * 1000 : duration;
-  }
-
-  function easingToCSS(easing) {
-    if (!easing || !easing.type) return "ease";
-    if (easing.type === "LINEAR") return "linear";
-    if (easing.type === "EASE_IN") return "ease-in";
-    if (easing.type === "EASE_OUT") return "ease-out";
-    if (easing.type === "EASE_IN_AND_OUT") return "ease-in-out";
-    if (easing.type === "SLOW") return "cubic-bezier(0.2, 0, 0, 1)";
-    if (easing.type === "CUSTOM_CUBIC_BEZIER" && easing.easingFunctionCubicBezier) {
-      var c = easing.easingFunctionCubicBezier;
-      return "cubic-bezier(" + c.x1 + ", " + c.y1 + ", " + c.x2 + ", " + c.y2 + ")";
-    }
-    return "ease";
-  }
+  // 換頁一律帶過渡動畫，時間與曲線固定（與 swiper 一致）。
+  // 不讀 Figma prototype 的轉場設定：設成 Instant 或沒設也照樣有動畫。
+  var PAGE_TRANSITION_DURATION = 420;
+  var PAGE_TRANSITION_EASING = "ease";
 
   function setPageVisible(page, visible) {
     if (!page) return;
@@ -209,13 +195,208 @@ function initializeFigmaInteractions(model) {
     }
   }
 
-  function transitionPages(fromPage, toPage) {
-    if (!toPage) return;
-    if (fromPage) setPageVisible(fromPage, false);
-    setPageVisible(toPage, true);
+  // 美術在 Figma 用圖層名稱標記：
+  // _HELP_CONTENT 是換頁時要滑動的內容區，_HELP_TABS 是頁籤列（點頁籤換頁不滑動），_HELP_NAV_PREV / _HELP_NAV_NEXT 是上一頁 / 下一頁鈕
+  var HELP_CONTENT_SELECTOR = '[data-layer="_HELP_CONTENT"]';
+  var HELP_TABS_SELECTOR = '[data-layer="_HELP_TABS"]';
+  var HELP_NAV_PREV_LAYER = "_HELP_NAV_PREV";
+  var HELP_NAV_SELECTOR = '[data-layer="_HELP_NAV_PREV"], [data-layer="_HELP_NAV_NEXT"]';
+
+  // 進行中的換頁動畫掛在 document 上：宿主重新 mount 時也能收掉上一次留下的
+  function finishPageTransition() {
+    var state = document.__figmaPageTransition;
+    if (!state) return;
+    document.__figmaPageTransition = null;
+    window.clearTimeout(state.timer);
+
+    setPageVisible(state.fromPage, false);
+    // 記號不在了代表宿主已經換掉整份 html：舊的內容不放回去
+    if (state.marker.isConnected) {
+      state.fromElement.style.cssText = state.fromCssText;
+      state.marker.parentNode.insertBefore(state.fromElement, state.marker);
+    }
+    state.marker.remove();
+    if (state.toElement && state.host.isConnected) {
+      state.toElement.style.cssText = state.toCssText;
+      state.host.parentNode.insertBefore(state.toElement, state.host);
+    }
+    state.host.remove();
   }
 
-  function showPage(pageId, transition) {
+  function resolveDestinationPageId(destinationId) {
+    return pageById.has(destinationId) ? destinationId : nodePageById.get(destinationId) || destinationId;
+  }
+
+  // 這個元素（含裡面的圖層）點了會去的地方
+  function getClickDestinations(element) {
+    var ids = Array.prototype.slice.call(element.querySelectorAll("[data-fig-id]")).concat(element).map(function (node) {
+      return node.getAttribute("data-fig-id");
+    });
+    var destinations = [];
+    (model.reactions || []).forEach(function (reaction) {
+      if (ids.indexOf(reaction.sourceId) < 0 || !reaction.trigger) return;
+      if (reaction.trigger.type !== "ON_CLICK" && reaction.trigger.type !== "ON_PRESS") return;
+      (reaction.actions || []).forEach(function (action) {
+        if (action && action.type === "NODE" && action.destinationId) destinations.push(action);
+      });
+    });
+    return destinations;
+  }
+
+  // 上一頁 / 下一頁鈕沒有可以去的頁（沒接互動，或那一頁被宿主刪掉）就淡到 30% 且不能點。
+  // swiper 輪播裡的由 swiper 依第一張 / 最後一張自己管
+  function syncHelpNavControls() {
+    Array.prototype.slice.call(document.querySelectorAll(HELP_NAV_SELECTOR)).forEach(function (control) {
+      if (control.closest("[data-fig-swiper-ready]")) return;
+      var page = control.closest("[data-fig-page]");
+      var pageId = page ? page.getAttribute("data-fig-page") : null;
+      var hasDestination = getClickDestinations(control).some(function (action) {
+        var id = action.destinationId;
+        if (action.navigation === "CHANGE_TO") {
+          return runtimeTemplateById.has(id) || hasExportedPage(id) || Boolean(findByData("data-fig-id", id));
+        }
+        var destinationPageId = resolveDestinationPageId(id);
+        return destinationPageId !== pageId && hasExportedPage(destinationPageId);
+      });
+      if (hasDestination) return;
+      control.style.opacity = "0.3";
+      control.style.pointerEvents = "none";
+      control.style.cursor = "default";
+    });
+  }
+
+  // 換頁方向：
+  // 1. 點的是 _HELP_NAV_PREV / _HELP_NAV_NEXT 就照它
+  // 2. 同一串說明頁看頁序
+  // 3. 都沒有就看 frame 在 Figma 畫布上的位置（由左到右、由上到下）
+  function isBackwardPage(fromId, toId, source) {
+    var navControl = source && typeof source.closest === "function" ? source.closest(HELP_NAV_SELECTOR) : null;
+    if (navControl) return navControl.getAttribute("data-layer") === HELP_NAV_PREV_LAYER;
+
+    var helpPages = Array.prototype.slice.call(document.querySelectorAll(NAVIGATE_HELP_PAGE_SELECTOR));
+    for (var index = 0; index < helpPages.length; index += 1) {
+      var sequence = (helpPages[index].getAttribute("data-fig-help-page-sequence") || "").split(/\\s+/);
+      var fromIndex = sequence.indexOf(fromId);
+      var toIndex = sequence.indexOf(toId);
+      if (fromIndex >= 0 && toIndex >= 0) return toIndex < fromIndex;
+    }
+
+    var from = nodeById.get(fromId);
+    var to = nodeById.get(toId);
+    if (!from || !to || typeof from.x !== "number" || typeof to.x !== "number") return false;
+    if (typeof from.y === "number" && typeof to.y === "number" && Math.abs(to.y - from.y) > (from.height || 0) / 2) {
+      return to.y < from.y;
+    }
+    return to.x < from.x;
+  }
+
+  // 頁面裡標了 _HELP_CONTENT 的內容區。輪播初始化後它會換成 swiper，這時取 swiper
+  function findHelpContent(page) {
+    var content = page.querySelector(HELP_CONTENT_SELECTOR);
+    return content ? content.closest(".figma-swiper") || content : null;
+  }
+
+  function setupPageLayer(host, element, width, height) {
+    var layer = document.createElement("div");
+    setupChangeLayer(layer);
+    element.style.position = "relative";
+    element.style.left = "auto";
+    element.style.top = "auto";
+    element.style.right = "auto";
+    element.style.bottom = "auto";
+    element.style.margin = "0";
+    element.style.flex = "none";
+    element.style.width = width + "px";
+    element.style.height = height + "px";
+    layer.appendChild(element);
+    host.appendChild(layer);
+    return layer;
+  }
+
+  // 換頁：兩頁都標了 _HELP_CONTENT 就只滑內容區，頁籤、外框、頁碼直接換成新頁的；沒標就整頁滑。
+  // 新舊兩塊放進新位置上的裁切框裡左右推移（與 swiper 同方向），結束後各自放回原處。
+  function transitionPages(fromPage, toPage, backward) {
+    if (!toPage) return;
+    finishPageTransition();
+
+    var fromContent = fromPage && fromPage.isConnected && !fromPage.hidden ? findHelpContent(fromPage) : null;
+    var contentOnly = Boolean(fromContent && toPage.querySelector(HELP_CONTENT_SELECTOR));
+    var fromElement = contentOnly ? fromContent : fromPage;
+    var fromWidth = fromElement && fromElement.isConnected && !fromPage.hidden ? fromElement.offsetWidth : 0;
+    var fromHeight = fromWidth ? fromElement.offsetHeight : 0;
+    if (!fromWidth || !fromHeight) {
+      if (fromPage) setPageVisible(fromPage, false);
+      setPageVisible(toPage, true);
+      return;
+    }
+
+    var host = document.createElement("div");
+    host.setAttribute("data-fig-page-transition", "");
+    host.style.cssText = "display:none;box-sizing:border-box;flex:none;overflow:hidden;padding:0;border:0;pointer-events:none;";
+    host.inert = true;
+
+    var state = {
+      host: host,
+      marker: document.createComment(""),
+      fromPage: fromPage,
+      fromElement: fromElement,
+      fromCssText: fromElement.style.cssText,
+      toElement: null,
+      toCssText: "",
+      timer: 0
+    };
+    document.__figmaPageTransition = state;
+
+    // 舊的那塊先移出版面，新頁才會排在最後的位置上
+    fromElement.parentNode.insertBefore(state.marker, fromElement);
+    var fromLayer = setupPageLayer(host, fromElement, fromWidth, fromHeight);
+    if (contentOnly) setPageVisible(fromPage, false);
+    setPageVisible(toPage, true);
+
+    // 新頁的輪播先初始化好再開始滑，免得滑到一半內容區被換成 swiper
+    if (window.Swiper) {
+      var carouselRoots = Array.prototype.slice.call(toPage.querySelectorAll("[data-fig-carousel-root]"));
+      if (toPage.hasAttribute("data-fig-carousel-root")) carouselRoots.unshift(toPage);
+      initFigmaSwiperRoots(carouselRoots, window.Swiper);
+    }
+
+    var toElement = contentOnly ? findHelpContent(toPage) : toPage;
+    var width = toElement ? toElement.offsetWidth : 0;
+    var height = width ? toElement.offsetHeight : 0;
+    if (!width || !height) {
+      finishPageTransition();
+      return;
+    }
+
+    // 裁切框頂替新的那塊在版面上的位置與大小，換頁期間版面不會跳
+    var computed = window.getComputedStyle(toElement);
+    host.style.position = computed.position === "static" ? "relative" : computed.position;
+    ["top", "right", "bottom", "left", "marginTop", "marginRight", "marginBottom", "marginLeft", "zIndex", "alignSelf"].forEach(function (property) {
+      host.style[property] = computed[property];
+    });
+    host.style.width = width + "px";
+    host.style.height = height + "px";
+
+    state.toElement = toElement;
+    state.toCssText = toElement.style.cssText;
+    toElement.parentNode.insertBefore(host, toElement);
+    var toLayer = setupPageLayer(host, toElement, width, height);
+    host.style.display = "block";
+
+    fromLayer.style.transform = "translate3d(0, 0, 0)";
+    toLayer.style.transform = "translate3d(" + (backward ? "-100%" : "100%") + ", 0, 0)";
+    // 先讓起始位置生效，接下來的位移才會有動畫
+    host.getBoundingClientRect();
+    var transitionValue = "transform " + PAGE_TRANSITION_DURATION + "ms " + PAGE_TRANSITION_EASING;
+    fromLayer.style.transition = transitionValue;
+    toLayer.style.transition = transitionValue;
+    fromLayer.style.transform = "translate3d(" + (backward ? "100%" : "-100%") + ", 0, 0)";
+    toLayer.style.transform = "translate3d(0, 0, 0)";
+
+    state.timer = window.setTimeout(finishPageTransition, PAGE_TRANSITION_DURATION);
+  }
+
+  function showPage(pageId, source) {
     refreshPages();
     var resolvedPageId = pageById.has(pageId) ? pageId : nodePageById.get(pageId);
     var nextPage = resolvedPageId ? pageById.get(resolvedPageId) : null;
@@ -245,17 +426,25 @@ function initializeFigmaInteractions(model) {
     var previousPage = currentPageId ? pageById.get(currentPageId) : null;
     if (previousPage === nextPage) return;
 
+    var backward = isBackwardPage(currentPageId, resolvedPageId, source);
     currentPageId = resolvedPageId;
     getPages().forEach(function (page) {
       if (page !== previousPage && page !== nextPage) {
         setPageVisible(page, false);
       }
     });
-    transitionPages(previousPage, nextPage);
+    // 點頁籤（_HELP_TABS 裡的圖層）換頁不滑動，直接切換
+    if (source && typeof source.closest === "function" && source.closest(HELP_TABS_SELECTOR)) {
+      finishPageTransition();
+      setPageVisible(previousPage, false);
+      setPageVisible(nextPage, true);
+    } else {
+      transitionPages(previousPage, nextPage, backward);
+    }
     syncNavigateHelpPages();
   }
 
-  function changeTo(destinationId, action) {
+  function changeTo(destinationId) {
     var target = findChangeTarget(this && this.sourceId);
     var existingDestination = findByData("data-fig-id", destinationId);
     var destination = getChangeDestination(destinationId, target);
@@ -269,7 +458,7 @@ function initializeFigmaInteractions(model) {
         return;
       }
       if (target) {
-        animateChangeTo(target, destination, destinationId, action, this && this.sourceId);
+        animateChangeTo(target, destination, destinationId, this && this.sourceId);
       }
       return;
     }
@@ -289,6 +478,7 @@ function initializeFigmaInteractions(model) {
     target.innerHTML = destination.innerHTML;
     target.setAttribute("data-fig-current-variant-id", destinationId);
     bindAllReactions();
+    syncHelpNavControls();
   }
 
   function rememberCurrentTemplate(target) {
@@ -461,15 +651,8 @@ function initializeFigmaInteractions(model) {
     return "forward";
   }
 
-  function animateChangeTo(target, destination, destinationId, action, sourceId) {
-    var transition = action && action.transition;
-    var duration = normalizeDuration(transition && transition.duration);
-    var type = transition && transition.type;
-
-    if (!transition || duration <= 0 || type === "INSTANT") {
-      commitChangeTo(target, destination, destinationId);
-      return;
-    }
+  function animateChangeTo(target, destination, destinationId, sourceId) {
+    var duration = PAGE_TRANSITION_DURATION;
 
     if (target.__figmaChangeToAnimating) {
       return;
@@ -481,7 +664,7 @@ function initializeFigmaInteractions(model) {
     var direction = inferChangeDirection(target, sourceId);
     var enterOffset = direction === "backward" ? "-100%" : "100%";
     var exitOffset = direction === "backward" ? "100%" : "-100%";
-    var easing = easingToCSS(transition.easing);
+    var easing = PAGE_TRANSITION_EASING;
     var originalPosition = window.getComputedStyle(target).position;
 
     if (originalPosition === "static") {
@@ -898,7 +1081,7 @@ function initializeFigmaInteractions(model) {
     return clone;
   }
 
-  var HELP_PAGE_SELECTOR = '[data-layer="_HELP_PAGE"]';
+  var HELP_PAGE_SELECTOR = '[data-layer="_HELP_PAGINATION"]';
 
   function padHelpPageNumber(value) {
     return value < 10 ? "0" + value : String(value);
@@ -920,7 +1103,7 @@ function initializeFigmaInteractions(model) {
   }
 
   // Figma 原稿的分頁（例如 01 / 14）：純數字的文字圖層，第一個是目前頁、最後一個是總頁數。
-  // 只在第一次標記；宿主替換掉 _HELP_PAGE 的內容後標記跟著消失，runtime 就不再改寫。
+  // 只在第一次標記；宿主替換掉 _HELP_PAGINATION 的內容後標記跟著消失，runtime 就不再改寫。
   function markHelpPageNumbers(element) {
     if (element.__figmaHelpPageMarked) return;
     element.__figmaHelpPageMarked = true;
@@ -1007,6 +1190,7 @@ function initializeFigmaInteractions(model) {
       element.__figmaHelpPage = state;
       applyHelpPageState(element, state, changed || force);
     });
+    syncHelpNavControls();
   }
 
   // 優先取目前顯示中那一頁的 swiper（各分頁各有自己的輪播與頁數）
@@ -1020,7 +1204,7 @@ function initializeFigmaInteractions(model) {
     }) || roots[0] || null;
   }
 
-  // 目前顯示中那一頁的 Navigate 串頁 _HELP_PAGE（有的話優先於 swiper）
+  // 目前顯示中那一頁的 Navigate 串頁 _HELP_PAGINATION（有的話優先於 swiper）
   function getCurrentNavigateHelpPage() {
     var currentPage = currentPageId ? pageById.get(currentPageId) : null;
     if (!currentPage) return null;
@@ -1171,7 +1355,7 @@ function initializeFigmaInteractions(model) {
       initialSlide: activeIndex,
       resistanceRatio: 0,
       slidesPerView: "auto",
-      speed: 420,
+      speed: PAGE_TRANSITION_DURATION,
       threshold: 8
     };
 
@@ -1202,7 +1386,7 @@ function initializeFigmaInteractions(model) {
 
         var sourcePagination = activeSlideRoot.querySelector("[data-fig-carousel-pagination]");
         var targetPagination = root.querySelector("[data-fig-carousel-pagination]");
-        // _HELP_PAGE 的內容由宿主替換，不能用 Figma 原稿覆蓋回去
+        // _HELP_PAGINATION 的內容由宿主替換，不能用 Figma 原稿覆蓋回去
         if (sourcePagination && targetPagination && !targetPagination.matches(HELP_PAGE_SELECTOR)) {
           targetPagination.innerHTML = sourcePagination.innerHTML;
           targetPagination.setAttribute("data-fig-id", sourcePagination.getAttribute("data-fig-id") || "");
@@ -1258,19 +1442,23 @@ function initializeFigmaInteractions(model) {
     syncSwiperCarouselState();
   }
 
+  function initFigmaSwiperRoots(carouselRoots, SwiperConstructor) {
+    carouselRoots.forEach(function (root) {
+      try {
+        initFigmaSwiperCarousel(root, SwiperConstructor);
+      } catch (error) {
+        console.warn("[Figma interactions] Swiper carousel failed to initialize:", error);
+      }
+    });
+  }
+
   function initFigmaSwiperCarousels() {
     var carouselRoots = Array.prototype.slice.call(document.querySelectorAll("[data-fig-carousel-root]"));
     if (carouselRoots.length === 0) return;
 
     ensureSwiperLoaded()
       .then(function (SwiperConstructor) {
-        carouselRoots.forEach(function (root) {
-          try {
-            initFigmaSwiperCarousel(root, SwiperConstructor);
-          } catch (error) {
-            console.warn("[Figma interactions] Swiper carousel failed to initialize:", error);
-          }
-        });
+        initFigmaSwiperRoots(carouselRoots, SwiperConstructor);
       })
       .catch(function (error) {
         console.warn("[Figma interactions] Swiper failed to load. Carousel click interactions remain available, but Swiper drag is disabled.");
@@ -1317,9 +1505,9 @@ function initializeFigmaInteractions(model) {
 
     if (action.type === "NODE" && action.destinationId) {
       if (action.navigation === "CHANGE_TO") {
-        changeTo.call(reaction, action.destinationId, action);
+        changeTo.call(reaction, action.destinationId);
       } else {
-        showPage(action.destinationId, action.transition);
+        showPage(action.destinationId, findSourceElement(reaction && reaction.sourceId));
       }
     }
   }
@@ -1400,7 +1588,7 @@ function initializeFigmaInteractions(model) {
             return candidate && candidate.type === "NODE" && candidate.destinationId && candidate.navigation !== "CHANGE_TO";
           });
           if (action) {
-            showPage(action.destinationId, action.transition);
+            showPage(action.destinationId, current);
           }
           return;
         }
@@ -1411,6 +1599,7 @@ function initializeFigmaInteractions(model) {
     document.addEventListener("click", document.__figmaDelegatedNavigateHandler, true);
   }
 
+  finishPageTransition();
   refreshPages();
   getPages().forEach(function (page) {
     setPageVisible(page, page.getAttribute("data-fig-page") === currentPageId);

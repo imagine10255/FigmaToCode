@@ -9,10 +9,16 @@
 
 ## 本套件負責
 
-- 互動 runtime：翻頁、prototype reaction、swiper、頁碼（`_HELP_PAGE`，依實際 slide 數計算）
-  - 用 Navigate 在多個 frame 間翻頁的說明頁（例如 P4-1 → P4-2 → P4-3）不是 swiper：匯出時把頁序寫在 `_HELP_PAGE` 的 `data-fig-help-page-sequence`（以空白分隔的 frame id），runtime 依目前所在 frame 算頁碼；宿主刪掉的頁（template 不在了）不計入總頁數。只看 `_HELP_PAGE` 所在元件內的上一頁 / 下一頁（或拖曳），分頁籤的跳頁不算
+- 互動 runtime：翻頁、prototype reaction、swiper、頁碼（`_HELP_PAGINATION`，依實際 slide 數計算）
+  - 用 Navigate 在多個 frame 間翻頁的說明頁（例如 P4-1 → P4-2 → P4-3）不是 swiper：匯出時把頁序寫在 `_HELP_PAGINATION` 的 `data-fig-help-page-sequence`（以空白分隔的 frame id），runtime 依目前所在 frame 算頁碼；宿主刪掉的頁（template 不在了）不計入總頁數。只看 `_HELP_PAGINATION` 所在元件內的上一頁 / 下一頁（或拖曳），分頁籤的跳頁不算
+  - 換頁一律帶過渡動畫（固定 420ms 左右滑動），不讀 Figma prototype 的轉場設定，設成 Instant 或沒設也一樣（Navigate 換頁、CHANGE_TO、swiper 都是）
+  - Navigate 換頁只滑內容區：美術把要滑動的圖層命名為 `_HELP_CONTENT`（每個 frame 一個，有多個時取第一個），換頁時只有它左右滑，其餘（頁籤、外框、關閉鈕、頁碼、左右鈕）直接換成新頁的、沒有動畫。兩頁有一頁沒標就整頁一起滑。注意 `_HELP_CONTENT` 裡的 `<img>` 出檔時會保持內嵌，不拆到 `_assets`
+  - 上一頁 / 下一頁鈕命名為 `_HELP_NAV_PREV` / `_HELP_NAV_NEXT`。沒有可以去的頁（沒接互動、連回自己這一頁、目的頁被宿主刪掉）就淡到 30% 且不能點；swiper 輪播則是第一張 / 最後一張時淡掉
+  - 頁籤列命名為 `_HELP_TABS`：點裡面的圖層換頁時不滑動，直接切換成新頁
+  - 換頁方向：點 `_HELP_NAV_PREV` / `_HELP_NAV_NEXT` 就照它；同一串說明頁看頁序；都沒有就看 frame 在 Figma 畫布上的位置（由左到右、由上到下）
 - 匯出結構：每一頁是 `<template data-fig-template>`，節點的 `data-layer` 為 Figma 原稿圖層名稱（slide 根節點與內文節點都是）
-- 獨立 html 的啟動：head 的 inline init（含 px2vw）
+- 獨立 html 的啟動：head 的 inline init（含 px2vw）；背景是黑色，寫在 `<body>` 的 style 上，宿主不取 `<body>` 標籤本身所以不受影響
+- 獨立 html 的字型：head 以絕對網址載入字型 CDN（`https://img.3yjt.com/fonts/css/<語系>.css`，font-cdn 專案），直接點開 html（`file://`）也載得到，但需要連網。語系取自 frame 名稱（`21008_cn` → `cn.css`），沒有專屬字型的語系用 `default.css`；頁面另外用到的 CDN 字型會補上對應的 CSS。宿主只載相對路徑的 css / js，這些 link 不會被載入，字型由宿主自己依語系載
 
 ## 提供給宿主的接口（契約）
 

@@ -16,7 +16,7 @@ const rgb = (r: number, g: number, b: number, a = 1) => ({ r, g, b, a });
 
 const createHelpPage = (text: any) => ({
   id: "12:34",
-  name: "_HELP_PAGE",
+  name: "_HELP_PAGINATION",
   type: "FRAME",
   children: [
     {
@@ -88,7 +88,7 @@ test("solid fill sets both face colors and keeps Figma variable bindings", () =>
   });
 });
 
-test("renders one rule per _HELP_PAGE and skips pages without a text sample", () => {
+test("renders one rule per _HELP_PAGINATION and skips pages without a text sample", () => {
   const css = renderHelpPageColorCSS([
     {
       id: "root",
@@ -103,7 +103,7 @@ test("renders one rule per _HELP_PAGE and skips pages without a text sample", ()
           strokes: [],
           effects: [],
         }),
-        { id: "99:1", name: "_HELP_PAGE", type: "FRAME", children: [] },
+        { id: "99:1", name: "_HELP_PAGINATION", type: "FRAME", children: [] },
       ],
     },
   ]);
@@ -113,8 +113,8 @@ test("renders one rule per _HELP_PAGE and skips pages without a text sample", ()
   assert.doesNotMatch(css, /99:1/);
 });
 
-test("runtime publishes _HELP_PAGE state and never overwrites host content", () => {
-  assert.match(interactionRuntimeScript, /\[data-layer="_HELP_PAGE"\]/);
+test("runtime publishes _HELP_PAGINATION state and never overwrites host content", () => {
+  assert.match(interactionRuntimeScript, /\[data-layer="_HELP_PAGINATION"\]/);
   assert.match(interactionRuntimeScript, /data-help-page-current/);
   assert.match(interactionRuntimeScript, /data-help-page-total/);
   assert.match(interactionRuntimeScript, /figma:help-page/);
@@ -157,7 +157,7 @@ test("interaction model keeps the main component id of instances", () => {
 test("image-only page numbers fall back to the frame height for the font size", () => {
   const vars = collectHelpPageColorVars({
     id: "12:34",
-    name: "_HELP_PAGE",
+    name: "_HELP_PAGINATION",
     type: "FRAME",
     height: 20,
     children: [
@@ -218,19 +218,19 @@ test("a single styled text layer drives every --pager-* var including the font",
   assert.equal(vars["--pager-font-family"], '"Russo One", "Arial Black", sans-serif');
 });
 
-test("pins _HELP_PAGE to its Figma width so system text stays centered", () => {
+test("pins _HELP_PAGINATION to its Figma width so system text stays centered", () => {
   const css = renderHelpPageColorCSS([
-    { id: "12:34", name: "_HELP_PAGE", type: "FRAME", width: 70, height: 20, children: [] },
+    { id: "12:34", name: "_HELP_PAGINATION", type: "FRAME", width: 70, height: 20, children: [] },
   ]);
   assert.match(css, /--pager-font-size: 20px;/);
   assert.match(css, /width: 70px;/);
   assert.match(css, /justify-content: center !important;/);
 });
 
-test("a hollow _HELP_PAGE frame carries the pager colors itself and stops painting them", () => {
+test("a hollow _HELP_PAGINATION frame carries the pager colors itself and stops painting them", () => {
   const helpPage = {
     id: "8025:5255",
-    name: "_HELP_PAGE",
+    name: "_HELP_PAGINATION",
     type: "INSTANCE",
     width: 70,
     height: 20,
@@ -266,7 +266,7 @@ test("help/* local variables become shared --pager-* vars without binding any la
     { name: "other/edge", color: rgb(1, 0, 0) },
   ]);
 
-  assert.match(css, /^\[data-layer="_HELP_PAGE"\] \{/);
+  assert.match(css, /^\[data-layer="_HELP_PAGINATION"\] \{/);
   assert.match(css, /--pager-face-top: var\(--help-face-top, white\);/);
   assert.match(css, /--pager-edge: var\(--help-edge, #00FF00\);/);
   assert.match(css, /--pager-side: var\(--help-side, /);
