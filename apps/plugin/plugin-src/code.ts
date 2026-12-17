@@ -18,6 +18,10 @@ import {
 } from "backend/src/interactions/interactionRuntime";
 import { flutterCodeGenTextStyles } from "backend/src/flutter/flutterMain";
 import { htmlCodeGenTextStyles } from "backend/src/html/htmlMain";
+import {
+  FONT_CDN_ORIGIN,
+  getFontCdnCssUrls,
+} from "backend/src/html/fontCdn";
 import { swiftUICodeGenTextStyles } from "backend/src/swiftui/swiftuiMain";
 import { composeCodeGenTextStyles } from "backend/src/compose/composeMain";
 import {
@@ -240,6 +244,7 @@ type HtmlDocumentAssets = {
   autoInitializeInteractions?: boolean;
   includeSwiperAssets?: boolean;
   includePx2vwRatio?: boolean;
+  fontCssUrls?: string[];
 };
 
 const swiperCssUrl =
@@ -249,6 +254,17 @@ const swiperJsUrl =
 
 const deferImmediateScript = (script: string) => {
   const trimmedScript = script.trim();
+  // script.js 只放 runtime 與 figmaHelp 接口，不自動執行：
+  // 獨立 html 由 head 的 inline init 啟動，宿主則自行呼叫 figmaHelp.mount(model)
+  if (
+    /\bfunction\s+initializeFigmaInteractions\s*\(/.test(trimmedScript) &&
+    /\nfunction runFigmaInteractionInit\(\) \{/.test(trimmedScript)
+  ) {
+    return trimmedScript
+      .replace(/\n+function runFigmaInteractionInit\(\) \{[\s\S]*$/, "")
+      .trim();
+  }
+
   if (
     /\bfunction\s+initializeFigmaInteractions\s*\(/.test(trimmedScript) &&
     /initializeFigmaInteractions\(getFigmaInteractionModel\(\)\);\s*$/.test(
@@ -353,6 +369,15 @@ const wrapHtmlDocument = (
     : css
       ? `  <style>\n${css}\n  </style>\n`
       : "";
+  // 字型 CDN：絕對網址，直接點開 html（file://）也載得到
+  const fontCssTags = assets.fontCssUrls?.length
+    ? `  <link rel="preconnect" href="${FONT_CDN_ORIGIN}" crossorigin />\n${assets.fontCssUrls
+        .map(
+          (href) =>
+            `  <link rel="stylesheet" href="${escapeHtmlAttribute(href)}" />\n`,
+        )
+        .join("")}`
+    : "";
   const swiperCssTag = assets.includeSwiperAssets
     ? `  <link rel="stylesheet" href="${swiperCssUrl}" />\n`
     : "";
@@ -381,8 +406,8 @@ const wrapHtmlDocument = (
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>${title.replace(/[<>&"]/g, "")}</title>
-${swiperCssTag}${cssTag}${jsonScripts}${swiperJsTag}${executableScripts}${jsTag}${interactionInitTag}</head>
-<body>
+${fontCssTags}${swiperCssTag}${cssTag}${jsonScripts}${swiperJsTag}${executableScripts}${jsTag}${interactionInitTag}</head>
+<body style="background: #000;">
 ${extractedBody.html}
 </body>
 </html>`;
@@ -396,7 +421,8 @@ const appendHelpControlCSS = (css?: string) => {
 }`;
 
   const helpControlCSS = `[data-layer="_HELP_NAV_PREV"],
-[data-layer="_HELP_NAV_NEXT"] {
+[data-layer="_HELP_NAV_NEXT"],
+[data-layer="_HELP_PAGINATION"] {
   z-index: 2;
 }
 
@@ -700,6 +726,7 @@ type HtmlExportSection = {
   css?: string;
   js?: string;
   usesSwiper: boolean;
+  fontCssUrls: string[];
   assets: HtmlZipFile[];
 };
 
@@ -1001,6 +1028,12 @@ const buildHtmlExportSections = async (
           ? withPx2vwRatioScript(convertPxUnitsToPx2vw(extractedScripts.js))
           : extractedScripts?.js,
       usesSwiper: html.includes("data-fig-carousel-root"),
+      // 語系取自 frame 名稱（21008_cn → cn）
+      fontCssUrls: getFontCdnCssUrls(
+        node.name.trim().match(RELATED_FRAME_NAME_PATTERN)?.[2],
+        html,
+        css,
+      ),
       assets,
     });
     timing.postMs += Date.now() - stageStart;
@@ -1095,6 +1128,7 @@ const buildHtmlDownloadUncached = async (
       fileName: section.fileName,
       content: wrapHtmlDocument(section.name, section.html, section.css, {
         includeSwiperAssets: section.usesSwiper,
+        fontCssUrls: section.fontCssUrls,
       }),
     };
   }
@@ -1137,6 +1171,7 @@ const buildHtmlDownloadUncached = async (
           autoInitializeInteractions,
           includeSwiperAssets: section.usesSwiper,
           includePx2vwRatio: usePx2vw && Boolean(section.js),
+          fontCssUrls: section.fontCssUrls,
         },
       ),
       encoding: "text",
