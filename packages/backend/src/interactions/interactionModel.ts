@@ -220,6 +220,10 @@ const isForwardNode = (
   return true;
 };
 
+// 輪播的內容區，以及每一張各有一份、放在內容區外的說明（runtime 依目前那一張切換顯示）
+const HELP_CONTENT_LAYER = "_HELP_CONTENT";
+const HELP_SLIDE_INFO_LAYER = "_HELP_SLIDE_INFO";
+
 const isControlLikeNode = (node: InteractionNode | undefined) => {
   const name = (node?.name || "").toLowerCase();
 
@@ -341,13 +345,22 @@ export const collectCarouselMetadata = (
       addRole(nodeRoles, slideId, "slide");
 
       const children = childrenByParent.get(slideId) || [];
-      const viewport = children
-        .filter((child) => root && isViewportCandidate(child, root))
-        .sort(
-          (left, right) =>
-            (right.width ?? 0) * (right.height ?? 0) -
-            (left.width ?? 0) * (left.height ?? 0),
-        )[0];
+      // 有標 _HELP_CONTENT 就是它（variant 為了放 _HELP_SLIDE_INFO 加大時，內容區不會剛好貼齊左上角）；
+      // 沒標才用位置與大小猜
+      const viewport =
+        children.find((child) => child.name === HELP_CONTENT_LAYER) ??
+        children
+          .filter(
+            (child) =>
+              root &&
+              child.name !== HELP_SLIDE_INFO_LAYER &&
+              isViewportCandidate(child, root),
+          )
+          .sort(
+            (left, right) =>
+              (right.width ?? 0) * (right.height ?? 0) -
+              (left.width ?? 0) * (left.height ?? 0),
+          )[0];
       addRole(nodeRoles, viewport?.id, "viewport");
 
       children

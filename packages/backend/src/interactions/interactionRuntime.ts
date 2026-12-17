@@ -199,6 +199,8 @@ function initializeFigmaInteractions(model) {
   // _HELP_CONTENT 是換頁時要滑動的內容區，_HELP_TABS 是頁籤列（點頁籤換頁不滑動），_HELP_NAV_PREV / _HELP_NAV_NEXT 是上一頁 / 下一頁鈕
   var HELP_CONTENT_SELECTOR = '[data-layer="_HELP_CONTENT"]';
   var HELP_TABS_SELECTOR = '[data-layer="_HELP_TABS"]';
+  // 輪播每一張各有一份、放在內容區外的說明（例如加押倍數的 RTP 提示），換到哪一張就顯示哪一張的
+  var HELP_SLIDE_INFO_LAYER = "_HELP_SLIDE_INFO";
   var HELP_NAV_PREV_LAYER = "_HELP_NAV_PREV";
   var HELP_NAV_SELECTOR = '[data-layer="_HELP_NAV_PREV"], [data-layer="_HELP_NAV_NEXT"]';
 
@@ -1035,6 +1037,13 @@ function initializeFigmaInteractions(model) {
     return null;
   }
 
+  // _HELP_SLIDE_INFO 要是輪播那一張（variant）的直接子圖層，跟內容區同一層
+  function getSlideInfoLayers(slideRoot) {
+    return Array.prototype.slice.call(slideRoot.children || []).filter(function (child) {
+      return child.getAttribute("data-layer") === HELP_SLIDE_INFO_LAYER;
+    });
+  }
+
   function normalizeSwiperViewport(viewport, width, height) {
     var clone = viewport.cloneNode(false);
     clone.style.left = "0";
@@ -1349,6 +1358,18 @@ function initializeFigmaInteractions(model) {
     swiperEl.appendChild(wrapper);
     root.__figmaSwiperInitialized = true;
 
+    // 把每一張的 _HELP_SLIDE_INFO 都放進輪播根節點、疊在各自原本的位置，之後只顯示目前那一張的。
+    // 每一份都是真的在 DOM 裡的節點（不是換字），宿主要改裡面的內容時可以一份一份改
+    var slideInfos = [];
+    slideRoots.forEach(function (slideRoot) {
+      var slideRootId = slideRoot.getAttribute("data-fig-id") || "";
+      var isCurrentSlide = slideRootId === activeVariantId;
+      getSlideInfoLayers(isCurrentSlide ? root : slideRoot).forEach(function (element) {
+        if (!isCurrentSlide) root.appendChild(element);
+        slideInfos.push({ element: element, slideId: slideRootId, display: element.style.display });
+      });
+    });
+
     var swiperOptions = {
       autoHeight: true,
       grabCursor: true,
@@ -1383,6 +1404,12 @@ function initializeFigmaInteractions(model) {
         if (activeSlideRoot.hasAttribute("data-fig-carousel-index")) {
           root.setAttribute("data-fig-carousel-index", activeSlideRoot.getAttribute("data-fig-carousel-index") || "0");
         }
+
+        // 認的是「目前那一張」而不是第幾頁，宿主刪掉其中幾張也不會對錯
+        var activeSlideId = activeSlideRoot.getAttribute("data-fig-id") || "";
+        slideInfos.forEach(function (info) {
+          info.element.style.display = info.slideId === activeSlideId ? info.display : "none";
+        });
 
         var sourcePagination = activeSlideRoot.querySelector("[data-fig-carousel-pagination]");
         var targetPagination = root.querySelector("[data-fig-carousel-pagination]");

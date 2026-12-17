@@ -15,6 +15,7 @@
   - Navigate 換頁只滑內容區：美術把要滑動的圖層命名為 `_HELP_CONTENT`（每個 frame 一個，有多個時取第一個），換頁時只有它左右滑，其餘（頁籤、外框、關閉鈕、頁碼、左右鈕）直接換成新頁的、沒有動畫。兩頁有一頁沒標就整頁一起滑。注意 `_HELP_CONTENT` 裡的 `<img>` 出檔時會保持內嵌，不拆到 `_assets`
   - 上一頁 / 下一頁鈕命名為 `_HELP_NAV_PREV` / `_HELP_NAV_NEXT`。沒有可以去的頁（沒接互動、連回自己這一頁、目的頁被宿主刪掉）就淡到 30% 且不能點；swiper 輪播則是第一張 / 最後一張時淡掉
   - 頁籤列命名為 `_HELP_TABS`：點裡面的圖層換頁時不滑動，直接切換成新頁
+  - swiper 輪播裡每一張各有一份、不跟著滑的說明（例如加押倍數的 RTP 提示）命名為 `_HELP_SLIDE_INFO`：放在每個 variant 裡、跟 `_HELP_CONTENT` 同一層（直接子圖層）。runtime 把每一張的那一份都放進輪播根節點疊在原位，只顯示目前那一張的（其餘 `display: none`），換張時直接切換。每一份都是 DOM 裡各自的節點，宿主要替換裡面的內容（例如 `rtp_number`）時每一份都要處理；宿主刪掉某一張，它的那一份就不會再顯示
   - 換頁方向：點 `_HELP_NAV_PREV` / `_HELP_NAV_NEXT` 就照它；同一串說明頁看頁序；都沒有就看 frame 在 Figma 畫布上的位置（由左到右、由上到下）
 - 匯出結構：每一頁是 `<template data-fig-template>`，節點的 `data-layer` 為 Figma 原稿圖層名稱（slide 根節點與內文節點都是）
 - 獨立 html 的啟動：head 的 inline init（含 px2vw）；背景是黑色，寫在 `<body>` 的 style 上，宿主不取 `<body>` 標籤本身所以不受影響

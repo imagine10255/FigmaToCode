@@ -148,8 +148,8 @@ test("P1 external script output includes px2vw bootstrap and trimmed Swiper runt
   const script = withPx2vwRatioScript(interactionRuntimeScript);
   const scriptWithFileNewline = `${script}\n`;
 
-  assert.equal(script.length, 56523);
-  assert.equal(scriptWithFileNewline.length, 56524);
+  assert.equal(script.length, 57749);
+  assert.equal(scriptWithFileNewline.length, 57750);
   assert.match(script, /function getFigmaInteractionModel/);
   assert.match(script, /function updatePx2VwRatio/);
   assert.match(script, /window\.innerWidth \/ 1440/);
@@ -754,6 +754,85 @@ test("_HELP_PAGINATION is the page number layer; _HELP_CONTENT is the carousel v
     /var HELP_PAGE_SELECTOR = '\[data-layer="_HELP_PAGINATION"\]';/,
   );
   assert.doesNotMatch(interactionRuntimeScript, /_HELP_PAGE(?![A-Z_])/);
+});
+
+test("_HELP_SLIDE_INFO sits outside the carousel content and follows the current slide", () => {
+  // variant 加大來放 RTP 提示：內容區不再貼齊左上角，仍然是輪播的內容區
+  const slide = (id: string, type: string, next?: string) => ({
+    id,
+    name: id,
+    type,
+    width: 830,
+    height: 466,
+    children: [
+      {
+        id: `${id}-info`,
+        name: "_HELP_SLIDE_INFO",
+        type: "INSTANCE",
+        parent: { id },
+        width: 830,
+        height: 240,
+        x: 0,
+        y: 0,
+        children: [],
+      },
+      {
+        id: `${id}-content`,
+        name: "_HELP_CONTENT",
+        type: "FRAME",
+        parent: { id },
+        width: 830,
+        height: 380,
+        x: 0,
+        y: 86,
+        children: [],
+      },
+      {
+        id: `${id}-next`,
+        name: "_HELP_NAV_NEXT",
+        type: "INSTANCE",
+        parent: { id },
+        width: 65,
+        height: 135,
+        x: 825,
+        y: 173,
+        prototypeReactions: next
+          ? [
+              {
+                trigger: { type: "ON_CLICK" },
+                actions: [
+                  { type: "NODE", destinationId: next, navigation: "CHANGE_TO" },
+                ],
+              },
+            ]
+          : [],
+        children: [],
+      },
+    ],
+  });
+  const attributes = collectCarouselAttributes(
+    collectInteractionModel([
+      slide("carousel-a", "INSTANCE", "carousel-b"),
+      slide("carousel-b", "COMPONENT"),
+    ] as any),
+  );
+
+  assert.equal(attributes["carousel-a-content"]["fig-carousel-viewport"], true);
+  assert.equal(attributes["carousel-a-info"], undefined);
+
+  assert.match(
+    interactionRuntimeScript,
+    /var HELP_SLIDE_INFO_LAYER = "_HELP_SLIDE_INFO";/,
+  );
+  // 每一張的那一份都搬進輪播根節點，只顯示目前那一張的
+  assert.match(
+    interactionRuntimeScript,
+    /getSlideInfoLayers\(isCurrentSlide \? root : slideRoot\)\.forEach\(function \(element\) \{\n        if \(!isCurrentSlide\) root\.appendChild\(element\);/,
+  );
+  assert.match(
+    interactionRuntimeScript,
+    /info\.element\.style\.display = info\.slideId === activeSlideId \? info\.display : "none";/,
+  );
 });
 
 test("_HELP_NAV_PREV / _HELP_NAV_NEXT set the slide direction and fade to 30% with nowhere to go", () => {
