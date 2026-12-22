@@ -148,8 +148,8 @@ test("P1 external script output includes px2vw bootstrap and trimmed Swiper runt
   const script = withPx2vwRatioScript(interactionRuntimeScript);
   const scriptWithFileNewline = `${script}\n`;
 
-  assert.equal(script.length, 57749);
-  assert.equal(scriptWithFileNewline.length, 57750);
+  assert.equal(script.length, 58235);
+  assert.equal(scriptWithFileNewline.length, 58236);
   assert.match(script, /function getFigmaInteractionModel/);
   assert.match(script, /function updatePx2VwRatio/);
   assert.match(script, /window\.innerWidth \/ 1440/);
@@ -570,13 +570,57 @@ test("navigate help page order works with next buttons only", () => {
   ]);
 });
 
-test("help pages without page navigation get no order", () => {
+test("a help page with nowhere to page to is a single page of its own", () => {
   const model = collectInteractionModel([
     navigateHelpFrame(1, {}),
     navigateHelpFrame(2, {}),
   ] as any);
 
+  assert.deepEqual(collectNavigateHelpPageSequences(model), {
+    "help-page-1": ["frame-1"],
+    "help-page-2": ["frame-2"],
+  });
+  assert.equal(
+    collectInteractionAttributes(model)["help-page-1"]["fig-help-page-sequence"],
+    "frame-1",
+  );
+});
+
+test("a page number next to a swiper carousel is not treated as a single page", () => {
+  const variant = (id: string, type: string, parentId?: string, next?: string) => ({
+    id,
+    name: id,
+    type,
+    ...(parentId ? { parent: { id: parentId } } : {}),
+    width: 830,
+    height: 380,
+    prototypeReactions: next
+      ? [
+          {
+            trigger: { type: "ON_DRAG" },
+            actions: [
+              { type: "NODE", destinationId: next, navigation: "CHANGE_TO" },
+            ],
+          },
+        ]
+      : [],
+    children: [],
+  });
+  const frame: any = navigateHelpFrame(1, {});
+  frame.children.push(variant("carousel-a", "INSTANCE", "frame-1", "carousel-b"));
+  const model = collectInteractionModel([
+    frame,
+    variant("carousel-b", "COMPONENT"),
+  ] as any);
+
   assert.deepEqual(collectNavigateHelpPageSequences(model), {});
+});
+
+test("a carousel left with one slide still shows its page number", () => {
+  assert.match(
+    interactionRuntimeScript,
+    /if \(slideRoots\.length < 2\) \{\n\s+markSinglePageCarousel\(root\);\n\s+return;/,
+  );
 });
 
 test("runtime fills navigate help pages from the current frame", () => {
