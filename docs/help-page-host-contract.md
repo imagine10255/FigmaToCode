@@ -11,6 +11,7 @@
 
 - 互動 runtime：翻頁、prototype reaction、swiper、頁碼（`_HELP_PAGINATION`，依實際 slide 數計算）
   - 用 Navigate 在多個 frame 間翻頁的說明頁（例如 P4-1 → P4-2 → P4-3）不是 swiper：匯出時把頁序寫在 `_HELP_PAGINATION` 的 `data-fig-help-page-sequence`（以空白分隔的 frame id），runtime 依目前所在 frame 算頁碼；宿主刪掉的頁（template 不在了）不計入總頁數。只看 `_HELP_PAGINATION` 所在元件內的上一頁 / 下一頁（或拖曳），分頁籤的跳頁不算
+  - 只有一頁也會顯示頁碼（`01 / 01`）：該分頁籤沒有其他頁可翻，或輪播被宿主刪到只剩一張，都一樣
   - 換頁一律帶過渡動畫（固定 420ms 左右滑動），不讀 Figma prototype 的轉場設定，設成 Instant 或沒設也一樣（Navigate 換頁、CHANGE_TO、swiper 都是）
   - Navigate 換頁只滑內容區：美術把要滑動的圖層命名為 `_HELP_CONTENT`（每個 frame 一個，有多個時取第一個），換頁時只有它左右滑，其餘（頁籤、外框、關閉鈕、頁碼、左右鈕）直接換成新頁的、沒有動畫。兩頁有一頁沒標就整頁一起滑。注意 `_HELP_CONTENT` 裡的 `<img>` 出檔時會保持內嵌，不拆到 `_assets`
   - 上一頁 / 下一頁鈕命名為 `_HELP_NAV_PREV` / `_HELP_NAV_NEXT`。沒有可以去的頁（沒接互動、連回自己這一頁、目的頁被宿主刪掉）就淡到 30% 且不能點；swiper 輪播則是第一張 / 最後一張時淡掉

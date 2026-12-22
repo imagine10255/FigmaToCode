@@ -446,6 +446,7 @@ const helpRootTypes = new Set(["INSTANCE", "COMPONENT", "COMPONENT_SET"]);
  * 這裡依 _HELP_PAGINATION 所在元件裡的上一頁 / 下一頁（或拖曳）的 Navigate 目的地，
  * 把這些 frame 串成頁序，回傳 { _HELP_PAGINATION 節點 id: [frame id, ...] }。
  * 只收 _HELP_PAGINATION 所在元件內的控制項，分頁籤（tab）那類跳頁不會被算進來。
+ * 沒有其他頁可翻的（該分頁籤只有一頁），頁序就是自己這一頁，頁碼顯示 01 / 01。
  */
 export const collectNavigateHelpPageSequences = (
   model: InteractionModel,
@@ -454,6 +455,9 @@ export const collectNavigateHelpPageSequences = (
   const pageIds = new Set(model.pages.map((page) => page.id));
   const carouselSlides = new Set(
     collectCarouselMetadata(model).flatMap((carousel) => carousel.slides),
+  );
+  const carouselPageIds = new Set(
+    [...carouselSlides].map((slideId) => nodeById.get(slideId)?.pageId),
   );
 
   const resolvePageId = (destinationId: string) =>
@@ -550,7 +554,9 @@ export const collectNavigateHelpPageSequences = (
       sequence.push(current);
     }
 
-    if (sequence.length < 2 || !sequence.includes(pageId)) return;
+    if (!sequence.includes(pageId)) return;
+    // 同一個 frame 裡有 swiper 輪播時，頁數以輪播為準，不能當成只有一頁
+    if (sequence.length < 2 && carouselPageIds.has(pageId)) return;
     entries.forEach(({ helpPage }) => {
       sequences[helpPage.id] = sequence;
     });

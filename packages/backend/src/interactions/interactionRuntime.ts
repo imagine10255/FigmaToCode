@@ -1202,6 +1202,17 @@ function initializeFigmaInteractions(model) {
     syncHelpNavControls();
   }
 
+  // 輪播只剩一張（其他張被宿主刪掉）不會建立 swiper：頁序寫成自己這一頁，頁碼顯示 01 / 01
+  function markSinglePageCarousel(root) {
+    var page = root.closest("[data-fig-page]");
+    var pageId = page ? page.getAttribute("data-fig-page") : null;
+    if (!pageId) return;
+    Array.prototype.slice.call(root.querySelectorAll(HELP_PAGE_SELECTOR)).forEach(function (element) {
+      element.setAttribute("data-fig-help-page-sequence", pageId);
+    });
+    syncNavigateHelpPages();
+  }
+
   // 優先取目前顯示中那一頁的 swiper（各分頁各有自己的輪播與頁數）
   function getHelpPageSwiperRoot() {
     var roots = Array.prototype.slice.call(document.querySelectorAll("[data-fig-swiper-ready]")).filter(function (root) {
@@ -1282,6 +1293,7 @@ function initializeFigmaInteractions(model) {
 
     var slideRoots = getCarouselSlideRoots(carouselId, root);
     if (slideRoots.length < 2) {
+      markSinglePageCarousel(root);
       return;
     }
 
